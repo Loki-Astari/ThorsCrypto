@@ -3,6 +3,7 @@
 
 #include "ThorsCryptoConfig.h"
 #include "ThorsLogging/ThorsLogging.h"
+#include <type_traits>   // nvim-auto-include
 
 namespace ThorsAnvil::Crypto
 {
@@ -88,7 +89,9 @@ class Base64DecodeIterator
 template<typename I>
 class Base64EncodeIterator
 {
-    I               iter    = I{};
+    using Iter = std::remove_reference_t<I>;
+
+    mutable Iter    iter    = I{};
     mutable int     bits    = 0;
     mutable int     buffer  = 0;
     public:
@@ -128,9 +131,9 @@ class Base64EncodeIterator
 
     // Increment the current position.
     Base64EncodeIterator& operator++()      {bits -= 6;return *this;}
-    Base64EncodeIterator operator++(int)    {Base64EncodeIterator  result(this);++(*this);return result;}
+    Base64EncodeIterator operator++(int)    {Base64EncodeIterator  result(*this);++(*this);return result;}
 
-    char operator*()
+    char operator*() const
     {
         // We convert three 8 bit values int four 6 bit values.
         // But the input can be any size (i.e. it is not padded to length).
