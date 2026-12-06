@@ -4,6 +4,10 @@
 #include "ThorsCryptoConfig.h"
 #include "ThorsLogging/ThorsLogging.h"
 #include <type_traits>   // nvim-auto-include
+#include <concepts>
+#include <cstddef>
+#include <iterator>
+#include <utility>
 
 namespace ThorsAnvil::Crypto
 {
@@ -86,6 +90,26 @@ class Base64DecodeIterator
     }
 };
 
+/*
+ * Marks the end of a Base64EncodeIterator range when the underlying
+ * range uses a sentinel (e.g. std::default_sentinel_t for std::ranges::istream_view)
+ * rather than an end iterator of the same type as its begin iterator.
+ *
+ * Comparing a Base64EncodeIterator<I> against a Base64EncodeSentinel<S>
+ * compares the underlying I against S.
+ */
+template<typename S>
+class Base64EncodeSentinel
+{
+    S       end{};
+    public:
+        Base64EncodeSentinel() = default;
+        explicit Base64EncodeSentinel(S end)
+            : end(std::move(end))
+        {}
+        S const& base() const   {return end;}
+};
+
 template<typename I>
 class Base64EncodeIterator
 {
@@ -102,9 +126,9 @@ class Base64EncodeIterator
     using reference         = char&;
     using iterator_category = std::input_iterator_tag;
 
-    Base64EncodeIterator() {}
+    Base64EncodeIterator() requires std::default_initializable<Iter> {}
     Base64EncodeIterator(I iter)
-        : iter(iter)
+        : iter(std::move(iter))
     {}
     enum Flags
     {
@@ -113,25 +137,37 @@ class Base64EncodeIterator
             Data     = 0x3FFF,
     };
 
-    bool operator==(Base64EncodeIterator const& rhs) const
+    bool operator==(Base64EncodeIterator const& rhs) const  {return atEnd(rhs.iter);}
+    bool operator!=(Base64EncodeIterator const& rhs) const  {return !(*this == rhs);}
+
+    // Comparison against a sentinel.
+    // Note: C++20 synthesizes the reversed and != forms.
+    template<typename S>
+    bool operator==(Base64EncodeSentinel<S> const& rhs) const {return atEnd(rhs.base());}
+
+    // Increment the current position.
+    Base64EncodeIterator& operator++()      {bits -= 6;return *this;}
+    Base64EncodeIterator operator++(int) requires std::copyable<Iter>   {Base64EncodeIterator  result(*this);++(*this);return result;}
+    void                 operator++(int)                                {++(*this);}
+
+    private:
+    template<typename E>
+    bool atEnd(E const& end) const
     {
         // Note: That we have reached the end of the input stream.
         //       That means we can not read more data in the * operator.
         // Note: The input iterator interface requires you to the check
         //       the iterator against end before continuing.
-        if (iter == rhs.iter)
+        bool endOfInput = (iter == end);
+        if (endOfInput)
         {
             buffer = buffer | Flags::EndFlag;
         }
         // We are not finished even if we have reached the end iterator
         // if there is still data left to decode in the buffer.
-        return (iter == rhs.iter) && (bits == 0);
+        return endOfInput && (bits == 0);
     }
-    bool operator!=(Base64EncodeIterator const& rhs) const  {return !(*this == rhs);}
-
-    // Increment the current position.
-    Base64EncodeIterator& operator++()      {bits -= 6;return *this;}
-    Base64EncodeIterator operator++(int)    {Base64EncodeIterator  result(*this);++(*this);return result;}
+    public:
 
     char operator*() const
     {
@@ -169,7 +205,10 @@ class Base64EncodeIterator
             {
                 // Normal operation. Read data from the input
                 // Add it to the buffer.
-                unsigned char tmp = *iter++;
+                // Note: Not *iter++ as the post increment of some input
+                //       iterators (e.g. std::ranges::istream_view) returns void.
+                unsigned char tmp = *iter;
+                ++iter;
                 buffer = ((buffer << 8) | tmp) &  Flags::Data;
             }
             bits += 8;
@@ -195,7 +234,12 @@ Base64DecodeIterator<I> make_decode64(I iter)
 template<typename I>
 Base64EncodeIterator<I> make_encode64(I iter)
 {
-    return Base64EncodeIterator<I>(iter);
+    return Base64EncodeIterator<I>(std::move(iter));
+}
+template<typename S>
+Base64EncodeSentinel<S> make_encode64_sentinel(S end)
+{
+    return Base64EncodeSentinel<S>(std::move(end));
 }
 
 }

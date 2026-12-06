@@ -1,9 +1,14 @@
 
 #include <gtest/gtest.h>
 #include "base64.h"
+#include <ranges>
+#include <sstream>
+#include <algorithm>
+#include <iterator>
 
 using ThorsAnvil::Crypto::make_decode64;
 using ThorsAnvil::Crypto::make_encode64;
+using ThorsAnvil::Crypto::make_encode64_sentinel;
 
 TEST(base64Test, Salt)
 {
@@ -191,6 +196,53 @@ TEST(base64Test, encode_sureDOT)
     std::string expected = "c3VyZS4=";
     std::string input   = "sure.";
     std::string result(make_encode64(std::begin(input)), make_encode64(std::end(input)));
+
+    EXPECT_EQ(result, expected);
+}
+
+TEST(base64Test, encode_sentinel_common)
+{
+    std::string expected = "YW55IGNhcm5hbCBwbGVhc3VyZS4=";
+    std::string input   = "any carnal pleasure.";
+    auto        begin   = make_encode64(std::begin(input));
+    auto        end     = make_encode64_sentinel(std::end(input));
+    static_assert(std::sentinel_for<decltype(end), decltype(begin)>);
+
+    std::string result;
+    for (; begin != end; ++begin) {
+        result += *begin;
+    }
+
+    EXPECT_EQ(result, expected);
+}
+
+TEST(base64Test, encode_sentinel_istream_view)
+{
+    std::string expected = "YW55IGNhcm5hbCBwbGVhc3VyZQ==";
+    std::stringstream   stream("any carnal pleasure");
+    stream >> std::noskipws;
+    auto view   = std::ranges::istream_view<char>(stream);
+    auto begin  = make_encode64(std::ranges::begin(view));
+    auto end    = make_encode64_sentinel(std::ranges::end(view));
+    static_assert(std::sentinel_for<decltype(end), decltype(begin)>);
+    static_assert(std::input_iterator<decltype(begin)>);
+
+    std::string result;
+    for (; begin != end; ++begin) {
+        result += *begin;
+    }
+
+    EXPECT_EQ(result, expected);
+}
+
+TEST(base64Test, encode_sentinel_subrange)
+{
+    std::string expected = "c3VyZS4=";
+    std::string input   = "sure.";
+    auto range = std::ranges::subrange(make_encode64(std::begin(input)), make_encode64_sentinel(std::end(input)));
+
+    std::string result;
+    std::ranges::copy(range, std::back_inserter(result));
 
     EXPECT_EQ(result, expected);
 }
